@@ -4,7 +4,9 @@ Reads /input/<id>.in, writes /output/<id>.out (or argv[1] -> argv[2] when given,
 
 - Parsing: the input goes through _json's C scanner 64 KB at a time (spaces and LFs turned into
   commas), so no bytes token is made per number and freed chunks are reused for the next one.
-- One Dijkstra per distinct source, stopped as soon as every target asked from it is settled.
+- One Dijkstra per distinct source over its whole reach. No early stop: on these graphs the
+  last target asked is near the end of the reach (or unreachable), and a per-settle target
+  check cost 5-15% of the search; the rules bound the total reach at 160,000.
 - A heap entry is one int: (distance << sh) | node; the edge u -> v is stored as
   (weight << sh) + v - u, so relaxing it is one addition to the settled key. The smallest improved neighbour of a settled node is kept out
   of the heap and goes back in with heappushpop, which hands it straight back when it is the
@@ -87,7 +89,6 @@ def main():
     if reuse:
         off = nsrc * span
         best = [off] * n
-    tmark = [-1] * n
     for s, d in D.items():
         if reuse:
             top = off
@@ -96,19 +97,12 @@ def main():
             off = 0
             top = span
             best = [span] * n
-        for t in d:
-            tmark[t] = s
-        left = len(d)
         k = off + s
         best[s] = k
         heap = []
         while True:
             u = k & mask
             if k == best[u]:
-                if tmark[u] == s:
-                    left -= 1
-                    if not left:
-                        break
                 nxt = None
                 for e in adj[u]:
                     nk = k + e
