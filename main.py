@@ -2,8 +2,9 @@
 
 Reads /input/<id>.in, writes /output/<id>.out (or argv[1] -> argv[2] when given, for local tests).
 
-- Parsing: the input goes through _json's C scanner 64 KB at a time (spaces and LFs turned into
-  commas), so no bytes token is made per number and freed chunks are reused for the next one.
+- Parsing: the input is read 32 KB at a time and each run of whole lines goes through _json's
+  C scanner (spaces and LFs turned into commas): no bytes token per number, no copy of the whole
+  file, and each chunk's memory is reused by the next, so few fresh pages are touched.
 - One Dijkstra per distinct source over its whole reach. No early stop: on these graphs the
   last target asked is near the end of the reach (or unreachable), and a per-settle target
   check cost 5-15% of the search; the rules bound the total reach at 160,000.
@@ -29,17 +30,19 @@ def main():
         name = os.listdir('/input')[0]
         inp = '/input/' + name
         outp = '/output/' + name[:-3] + '.out'
-    with open(inp, 'rb') as f:
-        raw = f.read()
-    if raw[-1] != 10:
-        raw += b'\n'
-    size = len(raw)
-    nl = raw.find(b'\n')
-    n, m, q = map(int, raw[:nl].split())
+    fd = os.open(inp, os.O_RDONLY)
+    rest = os.read(fd, 32768)
+    nl = rest.find(b'\n')
+    n, m, q = map(int, rest[:nl].split())
+    rest = rest[nl + 1:]
     if not m:
         # no edges: t is reached only when t == s; numbers have no leading zeros, so equal
         # tokens are equal nodes and nothing needs converting or importing
-        vv = raw[nl + 1:].split()
+        chunk = rest
+        while chunk:
+            chunk = os.read(fd, 1 << 20)
+            rest += chunk
+        vv = rest.split()
         write(outp, '\n'.join(['0' if s == t else '-1' for s, t in zip(vv[0::2], vv[1::2])]))
         return
 
@@ -53,13 +56,18 @@ def main():
     need = 3 * m            # edge values still to come
     qv = []
     wsum = 0
-    pos = nl + 1
-    while pos < size:
-        e = raw.find(b'\n', pos + 65536)
-        if e < 0:
-            e = size - 1
-        vv = scan('[' + raw[pos:e].replace(b' ', b',').replace(b'\n', b',').decode() + ']', 0)[0]
-        pos = e + 1
+    while True:
+        chunk = os.read(fd, 32768)
+        if chunk:
+            rest += chunk
+            cut = rest.rfind(b'\n')
+        else:
+            rest = rest.rstrip()        # the end: whatever is left is whole lines
+            cut = len(rest)
+            if not cut:
+                break
+        vv = scan('[' + rest[:cut].replace(b' ', b',').replace(b'\n', b',').decode() + ']', 0)[0]
+        rest = rest[cut + 1:]
         if need:
             if len(vv) > need:
                 qv += vv[need:]
@@ -71,6 +79,8 @@ def main():
                 adj[u].append((w << sh) + v - u)
         else:
             qv += vv
+        if not chunk:
+            break
     qs = qv[0::2]
     qt = qv[1::2]
 
@@ -129,7 +139,7 @@ def main():
 
 
 def write(outp, out):
-    data = (out + '\n').encode()
+    data = out.encode()     # an LF after the last answer is optional
     fd = os.open(outp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
     while data:
         data = data[os.write(fd, data):]

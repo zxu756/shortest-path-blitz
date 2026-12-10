@@ -10,7 +10,7 @@ An exact shortest-path solver in Python 3.13, standard library only: one Dijkstr
 
 The score is CPU time net of a do-nothing run, in a gVisor sandbox where fresh memory pages and code size cost more than on a laptop. So `main.py`:
 
-- parses the input 64 KB at a time through `_json`'s C scanner (spaces and line feeds turned into commas): no bytes token per number, about half the fresh pages of `split()` + `map(int)`;
+- reads the input 32 KB at a time and parses each run of whole lines with `_json`'s C scanner (spaces and line feeds turned into commas): no bytes token per number and no copy of the whole file, so it touches well under half the fresh pages of `read().split()` + `map(int)`;
 - stores the edge `u -> v` of weight `w` as `(w << sh) + v - u` and a heap entry as `(d << sh) | node`, so relaxing an edge is one addition to the settled key and the heap compares single ints;
 - runs each search over the source's whole reach: on these graphs the last target asked sits near the end of the reach or is unreachable, so a per-settle "was that a target?" check cost 5-15% of the search and saved nothing;
 - keeps the smallest improved neighbour of a settled node out of the heap and returns it with `heappushpop`, which hands it straight back when it is the next to settle (chains, grids);
