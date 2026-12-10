@@ -2,20 +2,20 @@
 
 Reads /input/<id>.in, writes /output/<id>.out (or argv[1] -> argv[2] when given, for local tests).
 
+- Parsing: the input goes through _json's C scanner 64 KB at a time (spaces and LFs turned into
+  commas), so no bytes token is made per number and freed chunks are reused for the next one.
 - One Dijkstra per distinct source, stopped as soon as every target asked from it is settled.
-- A heap entry is one int: (distance << sh) | node, so the heap compares plain ints and an edge
-  is relaxed with one addition (edges are stored as (weight << sh) | head).
-- No per-source arrays when there are many sources: source i's keys live in their own band
-  [off_i, off_i + span), each band below the previous one, so values left by an earlier source
-  compare as "not reached yet" without resetting anything.
-- Answers are exact Python ints; the cyclic GC is off and the process ends with os._exit once
-  the output file is closed, skipping teardown of the parsed graph.
+- A heap entry is one int: (distance << sh) | node; an edge is stored as (weight << sh) | head,
+  so relaxing it is one addition. The smallest improved neighbour of a settled node is kept out
+  of the heap and goes back in with heappushpop, which hands it straight back when it is the
+  next node to settle (chains, grids).
+- Many sources: source i's keys live in their own band [off_i, off_i + span), each band below the
+  previous one, so values an earlier source left behind read as "not reached" with no reset.
+- Answers are exact Python ints. GC off; os._exit once the output file is closed.
 """
 import os
 import sys
 import gc
-from _heapq import heappush, heappop
-from _operator import getitem
 
 
 def main():
@@ -28,21 +28,49 @@ def main():
         inp = '/input/' + name
         outp = '/output/' + name[:-3] + '.out'
     with open(inp, 'rb') as f:
-        vals = list(map(int, f.read().split()))
-    n, m = vals[0], vals[1]
-    end = 3 + 3 * m
-    qs = vals[end::2]
-    qt = vals[end + 1::2]
+        raw = f.read()
+    if raw[-1] != 10:
+        raw += b'\n'
+    size = len(raw)
+    nl = raw.find(b'\n')
+    n, m, q = map(int, raw[:nl].split())
+
+    from _json import make_scanner
+    ctx = type('C', (), {'strict': False, 'object_hook': None, 'object_pairs_hook': None,
+                         'parse_float': float, 'parse_int': int, 'parse_constant': None})
+    scan = make_scanner(ctx)
+    sh = n.bit_length()
+    mask = (1 << sh) - 1
+    adj = [[] for _ in range(n)] if m else None
+    need = 3 * m            # edge values still to come
+    qv = []
+    wsum = 0
+    pos = nl + 1
+    while pos < size:
+        e = raw.find(b'\n', pos + 65536)
+        if e < 0:
+            e = size - 1
+        vv = scan('[' + raw[pos:e].replace(b' ', b',').replace(b'\n', b',').decode() + ']', 0)[0]
+        pos = e + 1
+        if need:
+            if len(vv) > need:
+                qv += vv[need:]
+                vv = vv[:need]
+            need -= len(vv)
+            ws = vv[2::3]
+            wsum += sum(ws)
+            for u, v, w in zip(vv[0::3], vv[1::3], ws):
+                adj[u].append((w << sh) | v)
+        else:
+            qv += vv
+    qs = qv[0::2]
+    qt = qv[1::2]
 
     if not m:
         out = '\n'.join(['0' if s == t else '-1' for s, t in zip(qs, qt)])
     else:
-        sh = n.bit_length()
-        mask = (1 << sh) - 1
-        adj = [[] for _ in range(n)]
-        for u, v, w in zip(vals[3:end:3], vals[4:end:3], vals[5:end:3]):
-            adj[u].append((w << sh) | v)
-
+        from _heapq import heappush, heappop, heappushpop
+        from _operator import getitem
         # targets per source: D[s] maps each distinct t asked from s to its answer string
         D = {}
         for s in set(qs):
@@ -51,7 +79,7 @@ def main():
             D[s][t] = None
 
         nsrc = len(D)
-        span = (sum(vals[5:end:3]) + 1) << sh     # every key of one source is below this
+        span = (wsum + 1) << sh       # every key of one source is below this
         reuse = nsrc > 16
         if reuse:
             off = nsrc * span
@@ -70,23 +98,34 @@ def main():
             left = len(d)
             k = off + s
             best[s] = k
-            heap = [k]
-            while heap:
-                k = heappop(heap)
+            heap = []
+            while True:
                 u = k & mask
-                if k != best[u]:
-                    continue
-                if tmark[u] == s:
-                    left -= 1
-                    if not left:
-                        break
-                base = k - u
-                for e in adj[u]:
-                    nk = base + e
-                    v = e & mask
-                    if nk < best[v]:
-                        best[v] = nk
-                        heappush(heap, nk)
+                if k == best[u]:
+                    if tmark[u] == s:
+                        left -= 1
+                        if not left:
+                            break
+                    base = k - u
+                    nxt = None
+                    for e in adj[u]:
+                        nk = base + e
+                        v = e & mask
+                        if nk < best[v]:
+                            best[v] = nk
+                            if nxt is None:
+                                nxt = nk
+                            elif nk < nxt:
+                                heappush(heap, nxt)
+                                nxt = nk
+                            else:
+                                heappush(heap, nk)
+                    if nxt is not None:
+                        k = heappushpop(heap, nxt)
+                        continue
+                if not heap:
+                    break
+                k = heappop(heap)
             for t in d:
                 b = best[t]
                 d[t] = str((b - off) >> sh) if b < top else '-1'
