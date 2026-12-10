@@ -34,6 +34,12 @@ def main():
     size = len(raw)
     nl = raw.find(b'\n')
     n, m, q = map(int, raw[:nl].split())
+    if not m:
+        # no edges: t is reached only when t == s; numbers have no leading zeros, so equal
+        # tokens are equal nodes and nothing needs converting or importing
+        vv = raw[nl + 1:].split()
+        write(outp, '\n'.join(['0' if s == t else '-1' for s, t in zip(vv[0::2], vv[1::2])]))
+        return
 
     from _json import make_scanner
     ctx = type('C', (), {'strict': False, 'object_hook': None, 'object_pairs_hook': None,
@@ -41,7 +47,7 @@ def main():
     scan = make_scanner(ctx)
     sh = n.bit_length()
     mask = (1 << sh) - 1
-    adj = [[] for _ in range(n)] if m else None
+    adj = [[] for _ in range(n)]
     need = 3 * m            # edge values still to come
     qv = []
     wsum = 0
@@ -66,71 +72,70 @@ def main():
     qs = qv[0::2]
     qt = qv[1::2]
 
-    if not m:
-        out = '\n'.join(['0' if s == t else '-1' for s, t in zip(qs, qt)])
-    else:
-        from _heapq import heappush, heappop, heappushpop
-        from _operator import getitem
-        # targets per source: D[s] maps each distinct t asked from s to its answer string
-        D = {}
-        for s in set(qs):
-            D[s] = {}
-        for s, t in zip(qs, qt):
-            D[s][t] = None
+    from _heapq import heappush, heappop, heappushpop
+    from _operator import getitem
+    # targets per source: D[s] maps each distinct t asked from s to its answer string
+    D = {}
+    for s in set(qs):
+        D[s] = {}
+    for s, t in zip(qs, qt):
+        D[s][t] = None
 
-        nsrc = len(D)
-        span = (wsum + 1) << sh       # every key of one source is below this
-        reuse = nsrc > 16
+    nsrc = len(D)
+    span = (wsum + 1) << sh       # every key of one source is below this
+    reuse = nsrc > 16
+    if reuse:
+        off = nsrc * span
+        best = [off] * n
+    tmark = [-1] * n
+    for s, d in D.items():
         if reuse:
-            off = nsrc * span
-            best = [off] * n
-        tmark = [-1] * n
-        for s, d in D.items():
-            if reuse:
-                top = off
-                off -= span
-            else:
-                off = 0
-                top = span
-                best = [span] * n
-            for t in d:
-                tmark[t] = s
-            left = len(d)
-            k = off + s
-            best[s] = k
-            heap = []
-            while True:
-                u = k & mask
-                if k == best[u]:
-                    if tmark[u] == s:
-                        left -= 1
-                        if not left:
-                            break
-                    base = k - u
-                    nxt = None
-                    for e in adj[u]:
-                        nk = base + e
-                        v = e & mask
-                        if nk < best[v]:
-                            best[v] = nk
-                            if nxt is None:
-                                nxt = nk
-                            elif nk < nxt:
-                                heappush(heap, nxt)
-                                nxt = nk
-                            else:
-                                heappush(heap, nk)
-                    if nxt is not None:
-                        k = heappushpop(heap, nxt)
-                        continue
-                if not heap:
-                    break
-                k = heappop(heap)
-            for t in d:
-                b = best[t]
-                d[t] = str((b - off) >> sh) if b < top else '-1'
-        out = '\n'.join(map(getitem, map(D.__getitem__, qs), qt))
+            top = off
+            off -= span
+        else:
+            off = 0
+            top = span
+            best = [span] * n
+        for t in d:
+            tmark[t] = s
+        left = len(d)
+        k = off + s
+        best[s] = k
+        heap = []
+        while True:
+            u = k & mask
+            if k == best[u]:
+                if tmark[u] == s:
+                    left -= 1
+                    if not left:
+                        break
+                base = k - u
+                nxt = None
+                for e in adj[u]:
+                    nk = base + e
+                    v = e & mask
+                    if nk < best[v]:
+                        best[v] = nk
+                        if nxt is None:
+                            nxt = nk
+                        elif nk < nxt:
+                            heappush(heap, nxt)
+                            nxt = nk
+                        else:
+                            heappush(heap, nk)
+                if nxt is not None:
+                    k = heappushpop(heap, nxt)
+                    continue
+            if not heap:
+                break
+            k = heappop(heap)
+        for t in d:
+            b = best[t]
+            d[t] = str((b - off) >> sh) if b < top else '-1'
+    write(outp, '\n'.join(map(getitem, map(D.__getitem__, qs), qt)))
 
+
+def write(outp, out):
     data = (out + '\n').encode()
     fd = os.open(outp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
     while data:
