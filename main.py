@@ -50,11 +50,13 @@ def main():
     ctx = type('C', (), {'strict': False, 'object_hook': None, 'object_pairs_hook': None,
                          'parse_float': float, 'parse_int': int, 'parse_constant': None})
     scan = make_scanner(ctx)
+    commas = bytes.maketrans(b' \n', b',,')
     sh = n.bit_length()
     mask = (1 << sh) - 1
     adj = [[] for _ in range(n)]
     need = 3 * m            # edge values still to come
-    qv = []
+    qs = []
+    qt = []
     wsum = 0
     while True:
         chunk = os.read(fd, 32768)
@@ -66,11 +68,12 @@ def main():
             cut = len(rest)
             if not cut:
                 break
-        vv = scan('[' + rest[:cut].replace(b' ', b',').replace(b'\n', b',').decode() + ']', 0)[0]
+        vv = scan('[' + rest[:cut].translate(commas).decode() + ']', 0)[0]
         rest = rest[cut + 1:]
         if need:
             if len(vv) > need:
-                qv += vv[need:]
+                qs += vv[need::2]
+                qt += vv[need + 1::2]
                 vv = vv[:need]
             need -= len(vv)
             ws = vv[2::3]
@@ -78,11 +81,10 @@ def main():
             for u, v, w in zip(vv[0::3], vv[1::3], ws):
                 adj[u].append((w << sh) + v - u)
         else:
-            qv += vv
+            qs += vv[0::2]
+            qt += vv[1::2]
         if not chunk:
             break
-    qs = qv[0::2]
-    qt = qv[1::2]
 
     from _heapq import heappush, heappop, heappushpop
     from _operator import getitem
