@@ -117,8 +117,19 @@ def main():
     ap.add_argument('--large', action='store_true')
     ap.add_argument('--seeds', type=int, default=1)
     ap.add_argument('--kit')
+    ap.add_argument('--force-pairs', action='store_true',
+                    help='check a copy of main.py that always takes the bidirectional pair path')
     a = ap.parse_args()
     os.makedirs(WORK, exist_ok=True)
+    if a.force_pairs:
+        src = open(a.main).read()
+        cond = 'if npairs <= 64 and npairs * 64 < n:'
+        if src.count(cond) != 1:
+            raise SystemExit('cannot find the pair-path condition in ' + a.main)
+        a.main = os.path.join(WORK, 'main_forced_pairs.py')
+        with open(a.main, 'w') as f:
+            f.write(src.replace(cond, 'if True:'))
+        print('checking', a.main, '(bidirectional pair path forced)')
     if a.kit:
         check_kit(a.main, a.kit)
     if a.small:

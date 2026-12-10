@@ -14,6 +14,7 @@ Reads /input/<id>.in, writes /output/<id>.out (or argv[1] -> argv[2] when given,
   next node to settle (chains, grids).
 - Many sources: source i's keys live in their own band [off_i, off_i + span), each band below the
   previous one, so values an earlier source left behind read as "not reached" with no reset.
+- Few distinct (s, t) pairs on a large graph: a bidirectional Dijkstra per pair instead.
 - Answers are exact Python ints. GC off; os._exit once the output file is closed.
 """
 import os
@@ -52,7 +53,6 @@ def main():
     scan = make_scanner(ctx)
     commas = bytes.maketrans(b' \n', b',,')
     sh = n.bit_length()
-    mask = (1 << sh) - 1
     adj = [[] for _ in range(n)]
     need = 3 * m            # edge values still to come
     qs = []
@@ -86,7 +86,6 @@ def main():
         if not chunk:
             break
 
-    from _heapq import heappush, heappop, heappushpop
     from _operator import getitem
     # targets per source: D[s] maps each distinct t asked from s to its answer string
     D = {}
@@ -94,12 +93,22 @@ def main():
         D[s] = {}
     for s, t in set(zip(qs, qt)) if q > n else zip(qs, qt):    # many repeats: dedupe in C
         D[s][t] = None
+    npairs = sum(map(len, D.values()))
+    if npairs <= 64 and npairs * 64 < n:
+        pair_searches(D, adj, n, sh, wsum)
+    else:
+        full_searches(D, adj, n, sh, wsum)
+    write(outp, '\n'.join(map(getitem, map(D.__getitem__, qs), qt)))
 
-    nsrc = len(D)
+
+def full_searches(D, adj, n, sh, wsum):
+    """One Dijkstra per source over its whole reach; fills D[s][t] with the answer strings."""
+    from _heapq import heappush, heappop, heappushpop
+    mask = (1 << sh) - 1
     span = (wsum + 1) << sh       # every key of one source is below this
-    reuse = nsrc > 16
+    reuse = len(D) > 16
     if reuse:
-        off = nsrc * span
+        off = len(D) * span
         best = [off] * n
     for s, d in D.items():
         if reuse:
@@ -137,7 +146,48 @@ def main():
         for t in d:
             b = best[t]
             d[t] = str((b - off) >> sh) if b < top else '-1'
-    write(outp, '\n'.join(map(getitem, map(D.__getitem__, qs), qt)))
+
+
+def pair_searches(D, adj, n, sh, wsum):
+    """Few distinct (s, t) pairs on a large graph: a bidirectional Dijkstra per pair, forward
+    from s over adj and backward from t over the reversed edges, alternating on the smaller
+    heap top and stopping once top_f + top_b reaches the best s-t length met so far (mu)."""
+    from _heapq import heappush, heappop
+    mask = (1 << sh) - 1
+    inf = (wsum + 1) << sh        # above every key
+    big = wsum + 1                # above every distance
+    radj = [[] for _ in range(n)]
+    for u in range(n):
+        for e in adj[u]:
+            x = e + u                       # (w << sh) + v
+            v = x & mask
+            radj[v].append(x - v - v + u)   # reversed edge v -> u: (w << sh) + u - v
+    for s, d in D.items():
+        for t in d:
+            mu = 0 if s == t else big
+            F = {s: s}
+            B = {t: t}
+            hf = [s]
+            hb = [t]
+            while hf and hb and mu > (hf[0] >> sh) + (hb[0] >> sh):
+                if hf[0] <= hb[0]:
+                    h, A, X, Y = hf, adj, F, B
+                else:
+                    h, A, X, Y = hb, radj, B, F
+                k = heappop(h)
+                u = k & mask
+                if k != X[u]:
+                    continue
+                for e in A[u]:
+                    nk = k + e
+                    v = nk & mask
+                    if nk < X.get(v, inf):
+                        X[v] = nk
+                        heappush(h, nk)
+                        y = Y.get(v)
+                        if y is not None and (nk >> sh) + (y >> sh) < mu:
+                            mu = (nk >> sh) + (y >> sh)
+            d[t] = str(mu) if mu < big else '-1'
 
 
 def write(outp, out):
