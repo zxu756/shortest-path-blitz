@@ -9,9 +9,10 @@ Reads /input/<id>.in, writes /output/<id>.out (or argv[1] -> argv[2] when given,
   last target asked is near the end of the reach (or unreachable), and a per-settle target
   check cost 5-15% of the search; the rules bound the total reach at 160,000.
 - A heap entry is one int: (distance << sh) | node; the edge u -> v is stored as
-  (weight << sh) + v - u, so relaxing it is one addition to the settled key. The smallest improved neighbour of a settled node is kept out
-  of the heap and goes back in with heappushpop, which hands it straight back when it is the
-  next node to settle (chains, grids).
+  (weight << sh) + v - u, so relaxing it is one addition to the settled key.
+- The smallest improved neighbour of a settled node is kept out of the heap and goes back in
+  with heappushpop, which hands it straight back when it is the next node to settle (chains,
+  grids).
 - A node with no edge out is never pushed: with no early stop its best value is final at the end.
 - Many sources: source i's keys live in their own band [off_i, off_i + span), each band below the
   previous one, so values an earlier source left behind read as "not reached" with no reset.
