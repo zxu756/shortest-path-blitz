@@ -12,6 +12,7 @@ Reads /input/<id>.in, writes /output/<id>.out (or argv[1] -> argv[2] when given,
   (weight << sh) + v - u, so relaxing it is one addition to the settled key. The smallest improved neighbour of a settled node is kept out
   of the heap and goes back in with heappushpop, which hands it straight back when it is the
   next node to settle (chains, grids).
+- A node with no edge out is never pushed: with no early stop its best value is final at the end.
 - Many sources: source i's keys live in their own band [off_i, off_i + span), each band below the
   previous one, so values an earlier source left behind read as "not reached" with no reset.
 - Few distinct (s, t) pairs on a large graph: a bidirectional Dijkstra per pair instead.
@@ -130,13 +131,14 @@ def full_searches(D, adj, n, sh, wsum):
                     v = nk & mask
                     if nk < best[v]:
                         best[v] = nk
-                        if nxt is None:
-                            nxt = nk
-                        elif nk < nxt:
-                            heappush(heap, nxt)
-                            nxt = nk
-                        else:
-                            heappush(heap, nk)
+                        if adj[v]:      # a node with no edge out never needs the heap
+                            if nxt is None:
+                                nxt = nk
+                            elif nk < nxt:
+                                heappush(heap, nxt)
+                                nxt = nk
+                            else:
+                                heappush(heap, nk)
                 if nxt is not None:
                     k = heappushpop(heap, nxt)
                     continue
