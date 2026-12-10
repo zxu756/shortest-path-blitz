@@ -25,7 +25,7 @@ Answers are exact Python integers (some pass 2^53).
 
 ## Checking and timing
 
-`tools/check.py` compares `main.py` with slow answers (`--force-pairs` checks a copy that always takes the bidirectional path): Bellman-Ford on thousands of tiny and medium adversarial graphs (self-loops, parallel edges, zero-weight cycles, weights near 10^12, more than 16 sources), and a plain dict-and-tuple Dijkstra on one large graph per hidden test the rules describe. `tools/bench.py` times programs the way the grader scores them (user + system CPU of the process, net of an empty program); `tools/ref_like.py` is a baseline built like the rules' reference program.
+`tools/check.py` compares `main.py` with slow answers (`--force-pairs` checks a copy that always takes the bidirectional path): Bellman-Ford on thousands of tiny and medium adversarial graphs (self-loops, parallel edges, zero-weight cycles, weights near 10^12, more than 16 sources), and a plain dict-and-tuple Dijkstra on one large graph per hidden test the rules describe. `tools/bench.py` times programs the way the grader scores them (user + system CPU of the process, net of an empty program); `tools/ref_like.py` is a baseline built like the rules' reference program. `tools/simscore.py` predicts the grader's figure (2.83 x CPU ms + 0.0147 ms per fresh page, fitted to three official dev timings of this entry) for the public examples and the ten hidden-test kinds; run it inside the grader's Python image.
 
 ## Run it
 
