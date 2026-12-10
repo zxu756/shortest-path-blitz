@@ -31,13 +31,27 @@ def lines(path):
         return f.read().decode().split()
 
 
+class Exited(Exception):
+    pass
+
+
+def fake_exit(code):
+    raise Exited(code)
+
+
 def run_inproc(main, inp, outp):
-    saved = sys.argv
+    """Run main.py in this process; its closing os._exit(0) is turned into an exception."""
+    saved, real_exit = sys.argv, os._exit
     sys.argv = [main, inp, outp]
+    os._exit = fake_exit
     try:
         runpy.run_path(main, run_name='__main__')
+    except Exited as e:
+        if e.args[0] != 0:
+            raise
     finally:
         sys.argv = saved
+        os._exit = real_exit
 
 
 def run_proc(main, inp, outp):
@@ -54,7 +68,7 @@ def check_small(main, count, seed):
     outp = os.path.join(WORK, 'small.out')
     for i in range(count):
         rng = random.Random('check-%d-%d' % (seed, i))
-        n, edges, queries = gen.small(rng)
+        n, edges, queries = (gen.small if i % 3 else gen.medium)(rng)
         gen.write(inp, n, edges, queries)
         want = ['%d' % a for a in brute.bellman_ford(n, edges, queries)]
         run_inproc(main, inp, outp)

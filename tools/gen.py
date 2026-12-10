@@ -87,6 +87,22 @@ def small(rng):
     return n, edges, queries
 
 
+def medium(rng):
+    """Up to 60 nodes and 120 queries: enough distinct sources (over 16) for main.py's
+    many-source path, still small enough for Bellman-Ford."""
+    n = rng.randint(17, 60)
+    m = rng.randint(0, 3 * n)
+    mode = rng.choice(['zero', 'tiny', 'big', 'mix', 'norm'])
+    edges = gen_small_graph(rng, n, m, mode)
+    queries = []
+    for _ in range(rng.randint(20, 120)):
+        s = rng.randrange(n)
+        queries.append((s, s if rng.random() < 0.1 else rng.randrange(n)))
+    if rng.random() < 0.5:
+        edges, queries = shuffle_ids(rng, n, edges, queries)
+    return n, edges, queries
+
+
 def pick_queries(rng, n, sources, q):
     return [(rng.choice(sources), rng.randrange(n)) for _ in range(q)]
 
