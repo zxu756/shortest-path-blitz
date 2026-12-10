@@ -16,6 +16,8 @@ Reads /input/<id>.in, writes /output/<id>.out (or argv[1] -> argv[2] when given,
 - A node with no edge out is never pushed: with no early stop its best value is final at the end.
 - Many sources: source i's keys live in their own band [off_i, off_i + span), each band below the
   previous one, so values an earlier source left behind read as "not reached" with no reset.
+- More queries than nodes (repeats): query lines stay bytes, deduplicated with a set, and only
+  distinct lines are parsed; answers are looked up per line.
 - Few distinct (s, t) pairs on a large graph: a bidirectional Dijkstra per pair instead.
 - Answers are exact Python ints. GC off; os._exit once the output file is closed.
 """
@@ -59,6 +61,8 @@ def main():
     need = 3 * m            # edge values still to come
     qs = []
     qt = []
+    lines = []              # repeated-query mode (q > n): query lines kept as bytes
+    rep = q > n
     wsum = 0
     while True:
         chunk = os.read(fd, 32768)
@@ -70,8 +74,18 @@ def main():
             cut = len(rest)
             if not cut:
                 break
-        vv = scan('[' + rest[:cut].translate(commas).decode() + ']', 0)[0]
+        text = rest[:cut]
         rest = rest[cut + 1:]
+        if rep and need and text.count(b'\n') >= need // 3:
+            o = -1                      # this chunk ends the edges: split off the query lines
+            for _ in range(need // 3):
+                o = text.index(b'\n', o + 1)
+            lines += text[o + 1:].split(b'\n')
+            text = text[:o]
+        if rep and not need:
+            lines += text.split(b'\n')
+            continue
+        vv = scan('[' + text.translate(commas).decode() + ']', 0)[0]
         if need:
             if len(vv) > need:
                 qs += vv[need::2]
@@ -87,13 +101,18 @@ def main():
             qt += vv[1::2]
         if not chunk:
             break
+    if rep:                                 # parse each distinct query line once
+        uniq = list(set(lines))
+        vv = scan('[' + b'\n'.join(uniq).translate(commas).decode() + ']', 0)[0]
+        qs = vv[0::2]
+        qt = vv[1::2]
 
     from _operator import getitem
     # targets per source: D[s] maps each distinct t asked from s to its answer string
     D = {}
     for s in set(qs):
         D[s] = {}
-    for s, t in set(zip(qs, qt)) if q > n else zip(qs, qt):    # many repeats: dedupe in C
+    for s, t in zip(qs, qt):
         D[s][t] = None
     npairs = sum(map(len, D.values()))
     if npairs <= 64 and npairs * 64 < n:
@@ -104,7 +123,10 @@ def main():
         g['pair_searches'](D, adj, n, sh, wsum)
     else:
         full_searches(D, adj, n, sh, wsum)
-    write(outp, '\n'.join(map(getitem, map(D.__getitem__, qs), qt)))
+    out = map(getitem, map(D.__getitem__, qs), qt)
+    if rep:
+        out = map(dict(zip(uniq, out)).__getitem__, lines)
+    write(outp, '\n'.join(out))
 
 
 def full_searches(D, adj, n, sh, wsum):
