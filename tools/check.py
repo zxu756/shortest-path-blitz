@@ -122,6 +122,7 @@ def main():
     a = ap.parse_args()
     os.makedirs(WORK, exist_ok=True)
     if a.force_pairs:
+        src_dir = os.path.dirname(os.path.abspath(a.main))
         src = open(a.main).read()
         cond = 'if npairs <= 64 and npairs * 64 < n:'
         if src.count(cond) != 1:
@@ -129,6 +130,8 @@ def main():
         a.main = os.path.join(WORK, 'main_forced_pairs.py')
         with open(a.main, 'w') as f:
             f.write(src.replace(cond, 'if True:'))
+        with open(os.path.join(WORK, 'pairs.py'), 'w') as f:      # main.py execs its neighbour
+            f.write(open(os.path.join(src_dir, 'pairs.py')).read())
         print('checking', a.main, '(bidirectional pair path forced)')
     if a.kit:
         check_kit(a.main, a.kit)

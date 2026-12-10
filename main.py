@@ -96,7 +96,11 @@ def main():
         D[s][t] = None
     npairs = sum(map(len, D.values()))
     if npairs <= 64 and npairs * 64 < n:
-        pair_searches(D, adj, n, sh, wsum)
+        # few pairs: bidirectional search, from pairs.py (compiled only when used)
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pairs.py')
+        g = {}
+        exec(compile(open(path).read(), path, 'exec'), g)
+        g['pair_searches'](D, adj, n, sh, wsum)
     else:
         full_searches(D, adj, n, sh, wsum)
     write(outp, '\n'.join(map(getitem, map(D.__getitem__, qs), qt)))
@@ -148,48 +152,6 @@ def full_searches(D, adj, n, sh, wsum):
         for t in d:
             b = best[t]
             d[t] = str((b - off) >> sh) if b < top else '-1'
-
-
-def pair_searches(D, adj, n, sh, wsum):
-    """Few distinct (s, t) pairs on a large graph: a bidirectional Dijkstra per pair, forward
-    from s over adj and backward from t over the reversed edges, alternating on the smaller
-    heap top and stopping once top_f + top_b reaches the best s-t length met so far (mu)."""
-    from _heapq import heappush, heappop
-    mask = (1 << sh) - 1
-    inf = (wsum + 1) << sh        # above every key
-    big = wsum + 1                # above every distance
-    radj = [[] for _ in range(n)]
-    for u in range(n):
-        for e in adj[u]:
-            x = e + u                       # (w << sh) + v
-            v = x & mask
-            radj[v].append(x - v - v + u)   # reversed edge v -> u: (w << sh) + u - v
-    for s, d in D.items():
-        for t in d:
-            mu = 0 if s == t else big
-            F = {s: s}
-            B = {t: t}
-            hf = [s]
-            hb = [t]
-            while hf and hb and mu > (hf[0] >> sh) + (hb[0] >> sh):
-                if hf[0] <= hb[0]:
-                    h, A, X, Y = hf, adj, F, B
-                else:
-                    h, A, X, Y = hb, radj, B, F
-                k = heappop(h)
-                u = k & mask
-                if k != X[u]:
-                    continue
-                for e in A[u]:
-                    nk = k + e
-                    v = nk & mask
-                    if nk < X.get(v, inf):
-                        X[v] = nk
-                        heappush(h, nk)
-                        y = Y.get(v)
-                        if y is not None and (nk >> sh) + (y >> sh) < mu:
-                            mu = (nk >> sh) + (y >> sh)
-            d[t] = str(mu) if mu < big else '-1'
 
 
 def write(outp, out):
