@@ -5,8 +5,8 @@ Reads /input/<id>.in, writes /output/<id>.out (or argv[1] -> argv[2] when given,
 - Parsing: the input goes through _json's C scanner 64 KB at a time (spaces and LFs turned into
   commas), so no bytes token is made per number and freed chunks are reused for the next one.
 - One Dijkstra per distinct source, stopped as soon as every target asked from it is settled.
-- A heap entry is one int: (distance << sh) | node; an edge is stored as (weight << sh) | head,
-  so relaxing it is one addition. The smallest improved neighbour of a settled node is kept out
+- A heap entry is one int: (distance << sh) | node; the edge u -> v is stored as
+  (weight << sh) + v - u, so relaxing it is one addition to the settled key. The smallest improved neighbour of a settled node is kept out
   of the heap and goes back in with heappushpop, which hands it straight back when it is the
   next node to settle (chains, grids).
 - Many sources: source i's keys live in their own band [off_i, off_i + span), each band below the
@@ -66,7 +66,7 @@ def main():
             ws = vv[2::3]
             wsum += sum(ws)
             for u, v, w in zip(vv[0::3], vv[1::3], ws):
-                adj[u].append((w << sh) | v)
+                adj[u].append((w << sh) + v - u)
         else:
             qv += vv
     qs = qv[0::2]
@@ -78,7 +78,7 @@ def main():
     D = {}
     for s in set(qs):
         D[s] = {}
-    for s, t in zip(qs, qt):
+    for s, t in set(zip(qs, qt)) if q > n else zip(qs, qt):    # many repeats: dedupe in C
         D[s][t] = None
 
     nsrc = len(D)
@@ -109,11 +109,10 @@ def main():
                     left -= 1
                     if not left:
                         break
-                base = k - u
                 nxt = None
                 for e in adj[u]:
-                    nk = base + e
-                    v = e & mask
+                    nk = k + e
+                    v = nk & mask
                     if nk < best[v]:
                         best[v] = nk
                         if nxt is None:
